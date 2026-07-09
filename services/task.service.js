@@ -1,8 +1,10 @@
-import { BadRequestError } from "../utils/error.js";
+import camelcaseKeys from "camelcase-keys";
+import { supabaseAdmin } from "../config/supabase.js";
+import { BadRequestError, InternalServerError  } from "../utils/error.js";
 
 let taskReports = [
-  { id: 1, description: "Fix login bug", durationInMinutes: 45, status: "pending", userId: 1 },
-  { id: 2, description: "Write API docs", durationInMinutes: 30, status: "completed", userId: 1 },
+  { id: 1, projectId:123,userId: 1, description: "Fix login bug", durationInMinutes: 45, status: "pending"},
+  { id: 2, projectId:534, userId: 1, description: "Write API docs", durationInMinutes: 30, status: "completed"},
 ];
 
 
@@ -10,53 +12,96 @@ let nextId = 3;
 
 export async function getTaskReports(args){
     const {skip =0, limit = 10} = args;
+const { data, error } = await supabaseAdmin
+    .from("task_reports")
+    .select("*")
+    .range(skip, skip + limit - 1)
+    .order("id", { ascending: true });
 
-    return taskReports.slice(skip,skip+limit);
+  if (error) {
+    console.log(error);
+    throw new InternalServerError("Task data fetch error.");
+  }
+
+  return camelcaseKeys(data, { deep: true });
 }
 
 
-export async function createTaskReport(args){
-    const {userId, description, durationInMinutes} = args;
+export async function createTaskReport(args) {
+  const { userId, projectId, description, durationInMinutes, previewUrl } = args;
 
-    const newTask = {
-        id: nextId++,
-        description,
-        durationInMinutes,
-        status:"pending",
-        userId,
-    }
+  if (!userId) throw new BadRequestError("User id is required to create task report.");
 
-    taskReports.push(newTask);
-    return newTask;
+  const { data, error } = await supabaseAdmin.rpc("create_task_report", {
+    p_user_id: userId,
+    p_project_id: projectId ?? null,
+    p_description: description,
+    p_mins: durationInMinutes,
+    p_preview_url: previewUrl ?? null,
+  });
+
+  if (error) {
+    console.log(error);
+    throw new InternalServerError(error.message);
+  }
+
+  return camelcaseKeys(data, { deep: true });
 }
 
 export async function updateTaskReport(args) {
   const { taskId, userId, newTaskData } = args;
 
-  const task = taskReports.find((t) => t.id === taskId);
-  if (!task) {
+  if (!userId) throw new BadRequestError("User id is required to update task report.");
+  if (!taskId) throw new BadRequestError("Task id is required to update task report.");
+  if (!newTaskData) throw new BadRequestError("Task data is required to update task report.");
+
+  const updatePayload = {
+    ...(newTaskData.description !== undefined ? { description: newTaskData.description } : {}),
+    ...(newTaskData.durationInMinutes !== undefined ? { duration_in_minutes: newTaskData.durationInMinutes } : {}),
+    ...(newTaskData.status !== undefined ? { status: newTaskData.status } : {}),
+    ...(newTaskData.previewUrl !== undefined ? { preview_url: newTaskData.previewUrl } : {}),
+  };
+
+  if (Object.keys(updatePayload).length === 0) {
+    throw new BadRequestError("At least one field is required to update.");
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("task_reports")
+    .update(updatePayload)
+    .eq("id", taskId)
+    .select()
+    .single();
+
+  if (error) {
+    console.log(error);
+    throw new InternalServerError("Task update error.");
+  }
+
+  if (!data) {
     throw new BadRequestError(`Task with id ${taskId} not found.`);
   }
 
-  if (newTaskData.description !== undefined) task.description = newTaskData.description;
-  if (newTaskData.durationInMinutes !== undefined) task.durationInMinutes = newTaskData.durationInMinutes;
-  if (newTaskData.status !== undefined) task.status = newTaskData.status;
-
-  return task;
+  return camelcaseKeys(data, { deep: true });
 }
 
 
 export async function deleteTaskReport(args) {
-  const { taskIds } = args;
+  const { taskIds, userId } = args;
 
-  const deleted = [];
-  taskReports = taskReports.filter((t) => {
-    if (taskIds.includes(t.id)) {
-      deleted.push(t);
-      return false; // remove it
-    }
-    return true; // keep it
-  });
+  if (!userId) throw new BadRequestError("User id is required to delete task report.");
+  if (!taskIds || !taskIds.length) throw new BadRequestError("taskIds array is required.");
 
-  return deleted;
+  const { data, error } = await supabaseAdmin
+    .from("task_reports")
+    .delete()
+    .in("id", taskIds)
+    .select();
+
+  if (error) {
+    console.log(error);
+    throw new InternalServerError("Task delete error.");
+  }
+
+  return camelcaseKeys(data, { deep: true });
 }

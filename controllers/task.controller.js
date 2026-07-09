@@ -47,12 +47,14 @@ export const createTask = async (req,res)=>{
   let responseName = null;
 
   if(requestType === tasksRequestTypes.createTaskReport){
-    const {description, durationInMinutes} = req.body;
+    const {projectId, description, durationInMinutes, previewUrl} = req.body;
 
     args = {
         userId:req.user.id,
+        projectId,
         description,
-        durationInMinutes
+        durationInMinutes,
+        previewUrl,
     }
     fetcherHandler = createTaskReport;
     responseName = "task";
